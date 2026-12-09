@@ -1,6 +1,6 @@
 ---
 title: Logs
-description: "Commands registered in cmds/cmds-logs.zsh (1), generated from its help entries."
+description: "Commands registered in cmds/cmds-logs.zsh (2), generated from its help entries."
 ---
 
 <!-- BEGIN GENERATED: commands-logs -->
@@ -12,5 +12,6 @@ the `help_*` entries in the source file, not this page.
 | Command | Description |
 |---------|-------------|
 | `maldet-log` | Print out maldet scans from log file in a single line. |
+| `oc-logs` | Find and show or follow OpenChamber logs (last 100 lines by default) |
 
 <!-- END GENERATED: commands-logs -->

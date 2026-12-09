@@ -44,7 +44,7 @@ same entries. Internal helpers are omitted.
 | [IP](./ip.md) | 3 |
 | [Linux](./linux.md) | 45 |
 | [LiteSpeed](./litespeed.md) | 6 |
-| [Logs](./logs.md) | 1 |
+| [Logs](./logs.md) | 2 |
 | [M365](./m365.md) | 0 |
 | [Mail](./mail.md) | 3 |
 | [Malware](./malware.md) | 4 |

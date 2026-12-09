@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- An `oc-logs` command that finds OpenChamber logs across files, the systemd journal, Docker, and the
+  `openchamber logs` CLI. It prints the last 100 lines by default, with `-f` to follow, `-n` to change
+  the line count, and `-p` to pick a port-specific log. The `opencode` target is available as
+  `oc-logs opencode`.
+
 ## [4.6.2] - 2026-11-25
 
 ### Added
