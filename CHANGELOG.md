@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Three `genpass` encoding types for secrets another program has to read. `genpass hex [bytes]
+  [count]` prints lowercase hex and matches `openssl rand -hex N`. `genpass base64 [bytes] [count]`
+  prints standard padded base64 — the form a `Basic` auth header carries — and unlike
+  `openssl rand -base64`, it never wraps, so a 60-byte value stays on one line where OpenSSL
+  inserts a newline every 64 columns. `genpass base64url [bytes] [count]` prints RFC 4648
+  base64url without padding, for URLs, cookies and JWT secrets. All three take a random-byte
+  count (default 32 bytes), accept a count, and report the random bits rather than the encoded
+  length. `tests/test-genpass.zsh` checks the length, alphabet, padding and round-trip rules.
 - An `oc-logs` command that finds OpenChamber logs across files, the systemd journal, Docker, and the
   `openchamber logs` CLI. It prints the last 100 lines by default, with `-f` to follow, `-n` to change
   the line count, and `-p` to pick a port-specific log. The `opencode` target is available as

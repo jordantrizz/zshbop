@@ -67,6 +67,10 @@ deploying, and CI fails when a generator's output differs from what is committed
   done
   ```
 * Always use `zparseopts` for parsing options in functions.
+* String subscripts are arithmetic, but a space inside the brackets breaks them: `$chars[n + 1]`
+  fails with `invalid subscript: n + 1`, while `${chars[n+1]}` works. Loop-built strings hit this
+  easily (`out+=${alphabet[i+1]}`), and so do patterns such as `"${1%% (*}"` — escape the paren
+  (`"${1%% \(\*}"`) or match on spaces instead.
 * Always provide a one line git commit message when making a change, ensure you use `feat:`, `fix:`, `docs:`, `style:`, `refactor:`, `perf:`, `test:`, `chore:` as prefixes.
 
 ## File Naming Conventions

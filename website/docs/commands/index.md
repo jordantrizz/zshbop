@@ -56,7 +56,7 @@ same entries. Internal helpers are omitted.
 | [Nginx](./nginx.md) | 2 |
 | [Nmap](./nmap.md) | 2 |
 | [OpenSSL](./openssl.md) | 1 |
-| [Passwords](./passwords.md) | 7 |
+| [Passwords](./passwords.md) | 10 |
 | [PHP](./php.md) | 10 |
 | [Postmark](./postmark.md) | 1 |
 | [PowerShell](./powershell.md) | 2 |

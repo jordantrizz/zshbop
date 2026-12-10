@@ -35,6 +35,7 @@ done
 | `tests/test-repo-update-background.zsh` | the background `$ZSHBOP_UPDATE_GIT` worker and its summary |
 | `tests/test-git-sync-repo.zsh` | the quiet repository sync helper: one line per repository, failures, and skipped paths |
 | `tests/test-glint-install.zsh` | the glint installation path |
+| `tests/test-genpass.zsh` | the `hex`, `base64` and `base64url` encodings: length, alphabet, padding, codec round-trips, byte and count validation, and the entropy label |
 
 Two standalone timing scripts live at the repository root:
 

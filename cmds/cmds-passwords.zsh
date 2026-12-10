@@ -45,6 +45,41 @@ function _genpass_entropy () {
     fi
 }
 
+# ==============================================
+# -- _genpass_bits - print "(N bits)" for an exact random-bit count
+# -- Used by the encodings, where the output length overstates the entropy
+# -- because of padding and encoding overhead.
+# ==============================================
+function _genpass_bits () {
+    print -rn -- "($1 bits)"
+}
+
+# ==============================================
+# -- _genpass_rand_byte - set REPLY to a uniform random byte in [0, 255]
+# -- A NUL byte is a valid value here: $#c reads the code, not the character.
+# ==============================================
+function _genpass_rand_byte () {
+    local c
+    sysread -s1 c < /dev/urandom || return 1
+    typeset -g REPLY=$(( #c ))
+}
+
+# ==============================================
+# -- _genpass_bytes_check
+# -- validate a random-byte count: 1-5000 keeps 10000 hex chars as the ceiling
+# ==============================================
+function _genpass_bytes_check () {
+    local cmd=$1 bytes=$2 count=$3
+    if [[ $bytes != <1-5000> ]]; then
+        _genpass_error "$cmd: invalid bytes: $bytes (must be 1-5000)"
+        return 1
+    fi
+    if [[ $count != <1-1000> ]]; then
+        _genpass_error "$cmd: invalid count: $count (must be 1-1000)"
+        return 1
+    fi
+}
+
 # ==================================================
 # -- genpass-alnum - generate alphanumeric password (no special chars)
 # ==================================================
@@ -151,6 +186,138 @@ function genpass-special () {
             pwd+=$chars[REPLY]
         done
         print -r -- "$pwd $(_genpass_entropy $#chars $length)"
+    done
+}
+
+# ==============================================
+# -- _genpass_b64_encode - print base64 of N random bytes
+# -- $1 bytes, $2 alphabet (64 chars), $3 padding (1 appends '=', 0 omits it)
+# ==============================================
+function _genpass_b64_encode () {
+    local -i remaining=$1 pad=$3 b1 b2 b3 c1 c2 c3 c4
+    local alphabet=$2 out=''
+    local REPLY
+
+    while (( remaining >= 3 )); do
+        _genpass_rand_byte || return 1; b1=$REPLY
+        _genpass_rand_byte || return 1; b2=$REPLY
+        _genpass_rand_byte || return 1; b3=$REPLY
+        (( c1 = b1 >> 2 ))
+        (( c2 = ((b1 & 3) << 4) | (b2 >> 4) ))
+        (( c3 = ((b2 & 15) << 2) | (b3 >> 6) ))
+        (( c4 = b3 & 63 ))
+        out+=${alphabet[c1+1]}${alphabet[c2+1]}${alphabet[c3+1]}${alphabet[c4+1]}
+        (( remaining -= 3 ))
+    done
+
+    if (( remaining == 1 )); then
+        _genpass_rand_byte || return 1; b1=$REPLY
+        (( c1 = b1 >> 2 ))
+        (( c2 = (b1 & 3) << 4 ))
+        out+=${alphabet[c1+1]}${alphabet[c2+1]}
+        (( pad )) && out+='=='
+    elif (( remaining == 2 )); then
+        _genpass_rand_byte || return 1; b1=$REPLY
+        _genpass_rand_byte || return 1; b2=$REPLY
+        (( c1 = b1 >> 2 ))
+        (( c2 = ((b1 & 3) << 4) | (b2 >> 4) ))
+        (( c3 = (b2 & 15) << 2 ))
+        out+=${alphabet[c1+1]}${alphabet[c2+1]}${alphabet[c3+1]}
+        (( pad )) && out+='='
+    fi
+
+    print -r -- "$out"
+}
+
+# ==================================================
+# -- genpass-hex - random bytes as lowercase hex (openssl rand -hex)
+# ==================================================
+help_passwords[genpass-hex]='Generate random bytes as hex (openssl rand -hex N)'
+function genpass-hex () {
+    local -a opts_help
+    zparseopts -D -E -- h=opts_help -help=opts_help
+    if [[ -n $opts_help ]]; then
+        echo "Usage: genpass-hex [bytes] [count]"
+        echo ""
+        echo "Prints two lowercase hex characters per random byte, the same output"
+        echo "'openssl rand -hex N' gives. Default is 32 bytes (64 chars, 256 bits)."
+        return 0
+    fi
+
+    local bytes=${1:-32} count=${2:-1}
+    _genpass_bytes_check genpass-hex $bytes $count || return 1
+
+    local REPLY i j pwd hexpart
+    for (( i = 0; i < count; i++ )); do
+        pwd=''
+        for (( j = 0; j < bytes; j++ )); do
+            _genpass_rand_byte || return 1
+            printf -v hexpart '%02x' $REPLY
+            pwd+=$hexpart
+        done
+        print -r -- "$pwd $(_genpass_bits $(( bytes * 8 )))"
+    done
+}
+
+# ==================================================
+# -- genpass-base64 - random bytes as standard base64 (openssl rand -base64)
+# ==================================================
+help_passwords[genpass-base64]='Generate random bytes as base64 (openssl rand -base64 N)'
+function genpass-base64 () {
+    local -a opts_help
+    zparseopts -D -E -- h=opts_help -help=opts_help
+    if [[ -n $opts_help ]]; then
+        echo "Usage: genpass-base64 [bytes] [count]"
+        echo ""
+        echo "Prints standard base64 (letters, digits, '+' and '/') with '=' padding:"
+        echo "the same characters 'openssl rand -base64 N' prints, but never wrapped,"
+        echo "so it stays on one line past 48 bytes where openssl inserts a newline"
+        echo "every 64 columns. Default is 32 bytes (44 chars, 256 bits)."
+        echo ""
+        echo "This is the form a Basic auth header carries: generate a password with"
+        echo "another type, then base64 the pair:"
+        echo "    printf '%s' \"user:pass\" | base64"
+        echo "For URLs, filenames and JWT secrets use genpass-base64url instead."
+        return 0
+    fi
+
+    local bytes=${1:-32} count=${2:-1}
+    _genpass_bytes_check genpass-base64 $bytes $count || return 1
+
+    local -r alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+    local -i i
+    local out
+    for (( i = 0; i < count; i++ )); do
+        out=$(_genpass_b64_encode $bytes $alphabet 1) || return 1
+        print -r -- "$out $(_genpass_bits $(( bytes * 8 )))"
+    done
+}
+
+# ==================================================
+# -- genpass-base64url - random bytes as URL-safe base64, unpadded (RFC 4648 5)
+# ==================================================
+help_passwords[genpass-base64url]='Generate random bytes as URL-safe base64, unpadded (RFC 4648)'
+function genpass-base64url () {
+    local -a opts_help
+    zparseopts -D -E -- h=opts_help -help=opts_help
+    if [[ -n $opts_help ]]; then
+        echo "Usage: genpass-base64url [bytes] [count]"
+        echo ""
+        echo "Prints base64url from RFC 4648 section 5: 'A-Za-z0-9-_' with no '='"
+        echo "padding, so it is safe in URLs, filenames, cookies and JWT secrets."
+        echo "Default is 32 bytes (43 chars, 256 bits)."
+        return 0
+    fi
+
+    local bytes=${1:-32} count=${2:-1}
+    _genpass_bytes_check genpass-base64url $bytes $count || return 1
+
+    local -r alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+    local -i i
+    local out
+    for (( i = 0; i < count; i++ )); do
+        out=$(_genpass_b64_encode $bytes $alphabet 0) || return 1
+        print -r -- "$out $(_genpass_bits $(( bytes * 8 )))"
     done
 }
 
@@ -328,7 +495,7 @@ function genpass-xkcd () {
 # ==================================================
 # -- genpass - generate passwords of multiple types
 # ==================================================
-help_passwords[genpass]='Generate passwords (alnum|alnumnix|special|apple|monkey|xkcd); no type generates all'
+help_passwords[genpass]='Generate passwords (alnum|alnumnix|special|hex|base64|base64url|apple|monkey|xkcd); no type generates all'
 function genpass () {
     local -a opts_help
     zparseopts -D -E -- h=opts_help -help=opts_help
@@ -339,9 +506,15 @@ function genpass () {
         echo "    alnum [length] [count]    Alphanumeric only (no special chars), default 32 chars"
         echo "    alnumnix [length] [count] Alphanumeric + shell-safe special chars, default 32 chars"
         echo "    special [length] [count]  Printable ASCII incl. special chars, default 32 chars"
+        echo "    hex [bytes] [count]       Lowercase hex, as 'openssl rand -hex N', default 32 bytes"
+        echo "    base64 [bytes] [count]    Standard base64 with '=' padding, default 32 bytes"
+        echo "    base64url [bytes] [count] URL-safe base64, unpadded, default 32 bytes"
         echo "    apple [count]             Pronounceable pseudowords"
         echo "    monkey [count]            Unambiguous base32-style, 26 chars"
         echo "    xkcd [count]              Word passphrase from /usr/share/dict/words"
+        echo ""
+        echo "The byte types take a random-byte count, not a character count: N bytes"
+        echo "give 2N hex chars and about 4N/3 base64 chars."
         echo ""
         echo "With no type, all password types are generated (each labeled)."
         echo "Each password is printed with its entropy in bits."
@@ -352,7 +525,7 @@ function genpass () {
         local label line err errf
         local -a labels pws bts errs
         local -i maxlen=0 i
-        for label in alnum alnumnix special apple monkey xkcd; do
+        for label in alnum alnumnix special hex base64 base64url apple monkey xkcd; do
             errf=${TMPDIR:-/tmp}/genpass_err.$$
             line=$(genpass-$label 2>$errf)
             err=$(<$errf)
@@ -386,12 +559,15 @@ function genpass () {
         alnum)     genpass-alnum "$@" ;;
         alnumnix)  genpass-alnumnix "$@" ;;
         special)   genpass-special "$@" ;;
+        hex)       genpass-hex "$@" ;;
+        base64)    genpass-base64 "$@" ;;
+        base64url) genpass-base64url "$@" ;;
         apple)     genpass-apple "$@" ;;
         monkey)    genpass-monkey "$@" ;;
         xkcd)      genpass-xkcd "$@" ;;
         *)
             _genpass_error "genpass: unknown type: $type"
-            echo "Usage: genpass <type> [args...] (alnum|alnumnix|special|apple|monkey|xkcd)"
+            echo "Usage: genpass <type> [args...] (alnum|alnumnix|special|hex|base64|base64url|apple|monkey|xkcd)"
             return 1
             ;;
     esac
