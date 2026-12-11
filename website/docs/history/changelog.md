@@ -30,6 +30,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the line count, and `-p` to pick a port-specific log. The `opencode` target is available as
   `oc-logs opencode`.
 
+### Fixed
+- `proxmox createvm` accepts unit suffixes for `-memory` and `-disksize`. Both take a plain number
+  (GB, as before), `G`/`GB` and `M`/`MB` in any case, and `-disksize` also takes `T`/`TB`; `G` and
+  `T` allow decimals such as `1.5G`. Before, a value such as `28G` printed `bad math expression` and
+  the run carried on with empty memory and disk sizes. An invalid size (`28X`, empty, `-4`,
+  `0`) now prints an error and stops before any package install or VM ID lookup.
+  `tests/test-proxmox-sizes.zsh` covers the conversions and the early stop.
+
 ## [4.6.2] - 2026-11-25
 
 ### Added
