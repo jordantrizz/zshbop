@@ -49,11 +49,11 @@ function proxmox_init () {
     [[ -z $GW ]] && GW="" || GW=$GW[2]
     [[ -z $VM_ID ]] && VM_ID="" || VM_ID=$VM_ID[2]
 
-    # -- Convert GB to MB for MEM
-    MEM=$(_proxmox_mem_gb2mb $MEM)
+    # -- Convert MEM to MB, stop before any packages or VM ID on a bad value
+    MEM=$(_proxmox_mem_gb2mb "$MEM") || return 1
 
-    # -- Convert DISKSIZE to MB
-    DISKSIZE=$(_proxmox_disk_gb2mb $DISKSIZE)
+    # -- Convert DISKSIZE to MB, stop before any packages or VM ID on a bad value
+    DISKSIZE=$(_proxmox_disk_gb2mb "$DISKSIZE") || return 1
 
     # -- Resolve OS_RELEASE (e.g. "latest" -> actual codename)
     OS_RELEASE=$(_proxmox_resolve_os "$OS_RELEASE") || return 1
@@ -172,10 +172,12 @@ Command Options:
 
     Optional:
         -cpu <count>              Number of CPU cores (Default: 1)
-        -memory <memory>          Memory of VM in GB (Default: 2) Ex. 0.5 = 512MB 1 = 1GB 2 = 2GB etc.
+        -memory <memory>          Memory of VM (Default: 2 = 2GB). A plain number is GB.
+                                  Units: G/GB or M/MB. Ex. 28G, 1.5G, 2048M, 0.5 = 512MB
         -network <network>        Network bridge to use (Default: vmbr0)
         -storage <storage>        Storage location (Autodetect)
-        -disksize <disksize>      Disk size in GB (Default: 20)
+        -disksize <disksize>      Disk size (Default: 20 = 20GB). A plain number is GB.
+                                  Units: G/GB, M/MB or T/TB. Ex. 200G, 1T, 51200M
         -os <os>                  bionic,focal,jammy,noble,latest (Default: latest)
         -dhcpnet [dhcpnet]        If you have a local network with dhcp, the bridge it's on.
         -tempdir [tempdir]        Setup temporary directory for download for cloudimage, optional.
@@ -188,7 +190,7 @@ Command Options:
         -bridge [bridge]          Network bridge to use, optional. (Default: vmbr0)
 
 
-	Example: createvm -name server -memory 2 -network vmbr0 -storage local -disksize 80 -os focal
+	Example: createvm -name server -memory 28G -network vmbr0 -storage local -disksize 200G -os noble
 
   createtemp <options>
   --------------------
@@ -269,23 +271,75 @@ function _proxmox_getid () {
 }
 
 # ===================================================================
+# -- _proxmox_size2mb <value> <label> <allow_tb>
+# -- Convert a size to whole MB and print it. A plain number is GB.
+# -- Accepts G/GB, M/MB and, when allow_tb is 1, T/TB (any case).
+# -- G and T may have decimals (1.5G). Errors go to stderr, return 1.
+# ===================================================================
+function _proxmox_size2mb () {
+    local VALUE="$1" LABEL="$2" ALLOW_TB="$3" UNITS SIZE_RE NUM UNIT MULT MB match mbegin mend
+    setopt local_options no_bash_rematch
+    SIZE_RE='^([0-9]+(\.[0-9]+)?)([A-Za-z]*)$'
+    UNITS="G, GB, M, MB"
+    [[ $ALLOW_TB == "1" ]] && UNITS="$UNITS, T, TB"
+
+    if [[ -z $VALUE ]]; then
+        _error "$LABEL is empty. Use a number in GB or a size such as 28G or 2048M (units: $UNITS)" >&2
+        return 1
+    fi
+    if [[ ! $VALUE =~ $SIZE_RE ]]; then
+        _error "$LABEL '$VALUE' is not a valid size. Use a number in GB or a size such as 28G or 2048M (units: $UNITS)" >&2
+        return 1
+    fi
+    NUM=$match[1]
+    UNIT=${(U)match[3]}
+
+    case $UNIT in
+        ""|G|GB) MULT=1024 ;;
+        M|MB)
+            if [[ $NUM == *.* ]]; then
+                _error "$LABEL '$VALUE' must be a whole number of MB" >&2
+                return 1
+            fi
+            MULT=1
+            ;;
+        T|TB)
+            if [[ $ALLOW_TB != "1" ]]; then
+                _error "$LABEL '$VALUE' uses an unsupported unit '$match[3]' (units: $UNITS)" >&2
+                return 1
+            fi
+            MULT=1048576
+            ;;
+        *)
+            _error "$LABEL '$VALUE' uses an unsupported unit '$match[3]' (units: $UNITS)" >&2
+            return 1
+            ;;
+    esac
+
+    # -- Decimals make zsh do float math (1536.), so keep the whole MB
+    MB=$(( NUM * MULT ))
+    MB=${MB%%.*}
+    if [[ -z $MB ]] || (( MB < 1 )); then
+        _error "$LABEL '$VALUE' must be greater than 0" >&2
+        return 1
+    fi
+    echo $MB
+}
+
+# ===================================================================
 # -- _proxmox_mem_gb2mb
-# -- Convert GB to MB
+# -- Convert -memory to MB (plain number = GB; G/GB/M/MB suffixes)
 # ===================================================================
 function _proxmox_mem_gb2mb () {
-    local GB
-    GB=$1
-    echo $((GB * 1024))
+    _proxmox_size2mb "$1" "Memory" 0
 }
 
 # ===================================================================
 # -- _proxmox_disk_gb2mb
-# -- Convert GB to MB
+# -- Convert -disksize to MB (plain number = GB; G/GB/M/MB/T/TB suffixes)
 # ===================================================================
 function _proxmox_disk_gb2mb () {
-    local GB
-    GB=$1
-    echo $((GB * 1024 ))
+    _proxmox_size2mb "$1" "Disk size" 1
 }
 
 # ===================================================================
