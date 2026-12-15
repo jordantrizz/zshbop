@@ -31,6 +31,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `oc-logs opencode`.
 
 ### Fixed
+- `proxmox createvm` and `createtemp` support Ubuntu 26.04 LTS (`-os resolute`), and `latest` now
+  resolves to it. Before, `-os resolute` stopped with `Couldn't get Ubuntu Image for resolute`. The
+  accepted releases live in one list, `PROXMOX_UBUNTU_RELEASES`, used by both the OS check and
+  `latest`, and the error now names the valid releases.
+- Cloud images are checked against the published SHA256SUMS, falling back to MD5SUMS for older
+  releases. Ubuntu 26.04 publishes no MD5SUMS, so a cached image could never match and was
+  downloaded on every run. Downloads now use `curl --fail`, are verified after download, and a
+  failed download or checksum mismatch stops the build instead of carrying on with a bad image.
+- `proxmox` "latest" OS resolution no longer declares `local` inside its loop, which printed
+  `check_url=...` into the captured release name when the newest release wasn't published.
 - `proxmox createvm` accepts unit suffixes for `-memory` and `-disksize`. Both take a plain number
   (GB, as before), `G`/`GB` and `M`/`MB` in any case, and `-disksize` also takes `T`/`TB`; `G` and
   `T` allow decimals such as `1.5G`. Before, a value such as `28G` printed `bad math expression` and

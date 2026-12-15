@@ -178,7 +178,7 @@ Command Options:
         -storage <storage>        Storage location (Autodetect)
         -disksize <disksize>      Disk size (Default: 20 = 20GB). A plain number is GB.
                                   Units: G/GB, M/MB or T/TB. Ex. 200G, 1T, 51200M
-        -os <os>                  bionic,focal,jammy,noble,latest (Default: latest)
+        -os <os>                  bionic,focal,jammy,noble,resolute,latest (Default: latest)
         -dhcpnet [dhcpnet]        If you have a local network with dhcp, the bridge it's on.
         -tempdir [tempdir]        Setup temporary directory for download for cloudimage, optional.
         -sshkey [sshkey]          SSH key to add to VM, optional. (Default: ~/.ssh/id_rsa.pub)
@@ -190,11 +190,11 @@ Command Options:
         -bridge [bridge]          Network bridge to use, optional. (Default: vmbr0)
 
 
-	Example: createvm -name server -memory 28G -network vmbr0 -storage local -disksize 200G -os noble
+	Example: createvm -name server -memory 28G -network vmbr0 -storage local -disksize 200G -os resolute
 
   createtemp <options>
   --------------------
-    -os <os>                  bionic,focal,jammy,noble,latest (Default: latest)
+    -os <os>                  bionic,focal,jammy,noble,resolute,latest (Default: latest)
     -bridge <bridge>          Network bridge to use, default vmbr0
     -storage <storage>        Storage location, default local-lvm
     -vmid <vmid>              VM ID to use, default 9000
@@ -207,6 +207,7 @@ Command Options:
 
   OS:
     latest                  = Newest available Ubuntu LTS (resolved automatically)
+    Ubuntu 26.04 LTS        = resolute
     Ubuntu 24.04 LTS        = noble
     Ubuntu 22.04 LTS        = jammy
     Ubuntu 20.04.4 LTS      = focal
@@ -392,11 +393,11 @@ function _proxmox_resolve_os () {
     # -- cloud-images.ubuntu.com are considered; if the newest isn't
     # -- published yet, we fall through to the next.
     local -a lts_codenames
-    lts_codenames=("noble" "jammy" "focal" "bionic")
+    lts_codenames=("${PROXMOX_UBUNTU_RELEASES[@]}")
 
-    local codename
+    local codename check_url
     for codename in "${lts_codenames[@]}"; do
-        local check_url="https://cloud-images.ubuntu.com/${codename}/current/"
+        check_url="https://cloud-images.ubuntu.com/${codename}/current/"
         if curl --output /dev/null --silent --head --fail --connect-timeout 5 "$check_url"; then
             _loading3 "Latest available LTS: ${codename}"
             echo "$codename"
@@ -411,18 +412,64 @@ function _proxmox_resolve_os () {
     return 0
 }
 
+# ===================================================================
+# -- PROXMOX_UBUNTU_RELEASES - Ubuntu releases createvm/createtemp accept
+# -- Ordered newest first; "latest" resolves to the first one published.
+# -- When adding a new LTS release, prepend its codename here.
+# ===================================================================
+typeset -ga PROXMOX_UBUNTU_RELEASES
+PROXMOX_UBUNTU_RELEASES=("resolute" "noble" "jammy" "focal" "bionic")
+
+# ===================================================================
+# -- _proxmox_image_checksum $OS_RELEASE $IMAGE_FILE
+# -- Print "<algo> <hash>" for an image from cloud-images.ubuntu.com.
+# -- Uses SHA256SUMS, falling back to MD5SUMS for older releases.
+# -- Ubuntu 26.04 (resolute) and later publish only SHA256SUMS.
+# ===================================================================
+function _proxmox_image_checksum () {
+    local os_release image_file base_url algo sums_file hash
+    os_release=$1
+    image_file=$2
+    base_url="https://cloud-images.ubuntu.com/${os_release}/current"
+
+    for algo sums_file in sha256 SHA256SUMS md5 MD5SUMS; do
+        hash=$(curl --silent --fail --connect-timeout 10 "${base_url}/${sums_file}" 2>/dev/null \
+            | awk -v f="$image_file" '{ name=$2; sub(/^\*/, "", name); if (name == f) { print $1; exit } }')
+        if [[ -n $hash ]]; then
+            echo "$algo $hash"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# ===================================================================
+# -- _proxmox_file_checksum $ALGO $FILE
+# -- Print the sha256 or md5 hash of a local file
+# ===================================================================
+function _proxmox_file_checksum () {
+    local algo file
+    algo=$1
+    file=$2
+    case $algo in
+        sha256) sha256sum "$file" | awk '{ print $1 }' ;;
+        md5) md5sum "$file" | awk '{ print $1 }' ;;
+        *) return 1 ;;
+    esac
+}
+
 # -------------------------------------------------------------------
 # -- _proxmox_download_cloudimage $OS_RELEASE
 # -------------------------------------------------------------------
 function _proxmox_download_cloudimage () {
-    local OS_RELEASE
+    local OS_RELEASE remote_sum remote_algo remote_hash local_hash
     OS_RELEASE=$1
     # -- Check if $OS_RELEASE is valid
     _loading2 "Checking if $OS_RELEASE is a valid OS"
-    AVAIL_OS=("noble" "jammy" "focal" "bionic")
+    AVAIL_OS=("${PROXMOX_UBUNTU_RELEASES[@]}")
     _if_marray "$OS_RELEASE" AVAIL_OS
     if [[ $MARRAY_VALID == "1" ]]; then
-        _error "Couldn't get Ubuntu Image for $OS_RELEASE"
+        _error "Couldn't get Ubuntu Image for $OS_RELEASE (valid: ${(j:, :)PROXMOX_UBUNTU_RELEASES})"
         return 1
     else
         _loading3 "OS: $OS_RELEASE is valid"
@@ -435,30 +482,45 @@ function _proxmox_download_cloudimage () {
     IMAGE_FILE_PATH="${TEMP_DIR}/${IMAGE_FILE}"
     _loading2 "Fetching $OS_RELEASE Image from $IMAGE_URL into $IMAGE_FILE_PATH"
 
-    # -- Check if $IMAGE_FILE exists
-    _loading4 "Checking if $IMAGE_FILE exists in $TEMP_DIR"
-    if [[ -f ${IMAGE_FILE_PATH} ]]; then
-        _loading4 "Found $IMAGE_FILE_PATH"
-
-        # -- Check if $IMAGE_FILE has a valid MD5SUM hash
-        _loading4 "Checking MD5"
-        IMAGE_URL_MD5=$(curl -s https://cloud-images.ubuntu.com/$OS_RELEASE/current/MD5SUMS | grep "$OS_RELEASE-server-cloudimg-amd64.img" | awk {' print $1 '})
-        IMAGE_FILE_MD5=$(md5sum $IMAGE_FILE_PATH | awk {'print $1'})
-        _loading4 "\$OS_URL_MD5: $IMAGE_URL_MD5 \$OS_FILE_MD5: $IMAGE_FILE_MD5"
-
-        # -- Check if $IMAGE_FILE_MD5 matches $IMAGE_URL_MD5
-        if [[ $IMAGE_URL_MD5 == $IMAGE_FILE_MD5 ]]; then
-            _loading4 "Local file $IMAGE_FILE_PATH matches remote MD5, continuing build"
-        else
-            _error "Local file $IMAGE_FILE_PATH MD5 does not match remote MD5."
-            _loading4 "Downloading $IMAGE_URL into $TEMP_DIR"
-            _debugf "curl --output $IMAGE_FILE_PATH $IMAGE_URL"
-            curl --output $IMAGE_FILE_PATH $IMAGE_URL
-        fi
+    # -- Get the published checksum (SHA256, or MD5 for older releases)
+    remote_sum=$(_proxmox_image_checksum "$OS_RELEASE" "$IMAGE_FILE")
+    remote_algo=${remote_sum%% *}
+    remote_hash=${remote_sum#* }
+    if [[ -z $remote_sum ]]; then
+        _warning "No published checksum found for $IMAGE_FILE, the image can't be verified"
     else
-        # -- Download $IMAGE_URL into $IMAGE_FILE_PATH if it doesn't exist
-        _debugf "curl --output $IMAGE_FILE_PATH $IMAGE_URL"
-        curl --output $IMAGE_FILE_PATH $IMAGE_URL
+        _loading4 "Published ${remote_algo}: $remote_hash"
+    fi
+
+    # -- Reuse a cached image only if its checksum matches
+    _loading4 "Checking if $IMAGE_FILE exists in $TEMP_DIR"
+    if [[ -f ${IMAGE_FILE_PATH} && -n $remote_sum ]]; then
+        _loading4 "Found $IMAGE_FILE_PATH, checking ${remote_algo}"
+        local_hash=$(_proxmox_file_checksum "$remote_algo" "$IMAGE_FILE_PATH")
+        if [[ $local_hash == $remote_hash ]]; then
+            _loading4 "Local file $IMAGE_FILE_PATH matches remote ${remote_algo}, continuing build"
+            echo ""
+            return 0
+        fi
+        _warning "Local file $IMAGE_FILE_PATH ${remote_algo} does not match remote, downloading again"
+    fi
+
+    # -- Download $IMAGE_URL into $IMAGE_FILE_PATH
+    _loading4 "Downloading $IMAGE_URL into $TEMP_DIR"
+    _debugf "curl --fail --output $IMAGE_FILE_PATH $IMAGE_URL"
+    if ! curl --fail --output "$IMAGE_FILE_PATH" "$IMAGE_URL"; then
+        _error "Download of $IMAGE_URL failed"
+        return 1
+    fi
+
+    # -- Verify the download
+    if [[ -n $remote_sum ]]; then
+        local_hash=$(_proxmox_file_checksum "$remote_algo" "$IMAGE_FILE_PATH")
+        if [[ $local_hash != $remote_hash ]]; then
+            _error "Downloaded $IMAGE_FILE ${remote_algo} does not match the published checksum"
+            return 1
+        fi
+        _loading4 "Downloaded image ${remote_algo} verified"
     fi
     echo ""
 }
