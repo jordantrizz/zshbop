@@ -118,11 +118,8 @@ software_aws-cli () {
 # -- glint
 # -- Upstream brigand/glint ships only x86_64/mac binaries (glint-linux, glint-macos, glint-windows).
 # -- There is no linux-arm64 asset, so arm64 is built from source via cargo.
-# --
-# -- KNOWN LIMITATION (WSL): on WSL, init.zsh overwrites MACHINE_OS2 to "wsl", so a WSL arm64 host
-# -- does NOT match the "linux-arm64" branch here and falls through to the x86_64 download path. The
-# -- x86_64 glint-linux binary then fails with "exec format error" on WSL arm64. A follow-up is tracked
-# -- in plans/20260911-glint-wsl-arm64-fallback.md.
+# -- WSL arm64 is detected through MACHINE_ARCH (MACHINE_OS2 is overwritten to "wsl" in init.zsh)
+# -- and takes the same arm64 path.
 # ====================================================================================================
 help_software[glint]="Install glint - https://github.com/brigand/glint"
 function _detect_glint_os () {
@@ -135,7 +132,7 @@ function _detect_glint_os () {
 	
 	# Check for glint-linux
 	if [[ $MACHINE_OS == "linux" ]]; then
-		if [[ $MACHINE_OS2 == "linux-arm64" ]]; then
+		if _is_linux_arm64; then
 			# No ARM64 binary upstream - only a cargo build is valid. Never alias the
 			# x86_64 glint-linux binary (it fails with "exec format error" on arm64).
 			_debug "Checking for glint under linux-arm64"
@@ -183,7 +180,7 @@ software_glint () {
 
 	# Start install for glint.	
 	if [[ $MACHINE_OS == "linux" ]]; then
-		if [[ $MACHINE_OS2 == "linux-arm64" ]]; then
+		if _is_linux_arm64; then
 			# Ensure we have cargo in the path
 			if _cmd_exists cargo; then
 				_loading "Installing glint for linux-arm64 via cargo"

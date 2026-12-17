@@ -37,6 +37,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the run carried on with empty memory and disk sizes. An invalid size (`28X`, empty, `-4`,
   `0`) now prints an error and stops before any package install or VM ID lookup.
   `tests/test-proxmox-sizes.zsh` covers the conversions and the early stop.
+- `software glint` now detects WSL arm64 through a preserved `MACHINE_ARCH` and takes the arm64
+  path (`cargo install glint`, since upstream publishes no arm64 release asset) instead of
+  downloading the x86_64 `glint-linux` binary, which failed with `exec format error`. `os-binary`
+  no longer falls back to a generic `-linux` binary on WSL arm64.
 
 ## [4.6.2] - 2026-11-25
 
@@ -147,12 +151,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Preserve shell history when `ZSHBOP_BOOT_SKIP` skips plugins: `HISTFILE`,
   `HISTSIZE`, `SAVEHIST` and the history options are now configured in
   `lib/history.zsh`, independently of oh-my-zsh/antidote loading.
-
-### Known Issues
-- **WSL arm64:** the glint arm64 fix does not apply inside WSL, because `init.zsh` overwrites
-  `MACHINE_OS2` to `wsl` (instead of `linux-arm64`), so a WSL arm64 host still downloads the x86_64
-  `glint-linux` binary and hits `exec format error`. Follow-up tracked in
-  `plans/20260911-glint-wsl-arm64-fallback.md`.
 
 ### Added
 - `backup` takes `-g`/`--gb <size>` to split the archive into parts of that many gigabytes, and

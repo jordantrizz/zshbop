@@ -200,12 +200,14 @@ init_detectos () {
     if [[ $MACHINE_OS == "linux" ]]; then
         if [[ $(uname -m) =~ "arm64|aarch64" ]]; then
             MACHINE_OS2="linux-arm64"
+            MACHINE_ARCH="arm64"
         else
             MACHINE_OS2="linux-x86_64"
+            MACHINE_ARCH="x86_64"
         fi
     fi
 
-    # -- Check for WSL and set as MACHINE_OS2 (overwrites linux arch)
+    # -- Check for WSL and set as MACHINE_OS2 (overwrites linux arch, MACHINE_ARCH keeps it)
     if [[ $(uname -r) =~ "Microsoft" || $(uname -r) =~ "microsoft" ]]; then
         MACHINE_OS2="wsl"
     fi

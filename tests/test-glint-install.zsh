@@ -10,6 +10,10 @@
 #      returns 1 and creates no glint wrapper (exec-format-error guard)
 #   5. os-binary glint on linux-x86_64 with glint-linux_x86_64 ->
 #      creates glint wrapper invoking glint-linux_x86_64, sets GLINT_CMD
+#   6. WSL arm64 (MACHINE_OS2=wsl + MACHINE_ARCH=arm64) + cargo ->
+#      cargo install glint, no curl
+#   7. os-binary glint on WSL arm64 with a lingering x86_64 glint-linux ->
+#      returns 1 and creates no glint wrapper
 # =============================================================================
 
 PASS=0
@@ -89,10 +93,14 @@ _cmd_exists () {
 load_glint () {
     unset GLINT_INSTALLED
     unalias glint 2>/dev/null
+    unfunction glint 2>/dev/null
     unset GLINT_CMD
     unset CURL_RAN CARGO_RAN
     source "$ZSHBOP_ROOT/software/download-installs.zsh" 2>/dev/null
 }
+
+# -- Keep non-linux hosts from leaking into arm64 helper checks
+MACHINE_ARCH=""
 
 # ---------------------------------------------------------------
 echo "=== Scenario 1: linux-arm64 + cargo -> cargo install glint ==="
@@ -158,6 +166,34 @@ rc=$?
 [[ $rc -eq 0 ]] && ok "os-binary glint returns 0 on x86_64" || fail "os-binary glint returned $rc (expected 0)"
 [[ "${functions[glint]:-}" == *"glint-linux_x86_64"* ]] && ok "glint wrapper invokes glint-linux_x86_64" || fail "glint wrapper does not invoke glint-linux_x86_64 (got: ${functions[glint]:-})"
 [[ "$GLINT_CMD" == "glint-linux_x86_64" ]] && ok "GLINT_CMD set to glint-linux_x86_64" || fail "GLINT_CMD is '$GLINT_CMD'"
+
+# ---------------------------------------------------------------
+echo "=== Scenario 6: WSL arm64 + cargo -> cargo install glint ==="
+MACHINE_OS="linux"
+MACHINE_OS2="wsl"
+MACHINE_ARCH="arm64"
+ZSHBOP_SOFTWARE_PATH="/tmp/zshbop-glint-test"
+unset CURL_RAN CARGO_RAN
+EXISTING_BINS=(cargo)
+functions[cargo]='cargo_stub "$@"'
+functions[curl]='curl_stub "$@"'
+load_glint
+software_glint
+[[ "$CARGO_RAN" == *"install glint"* ]] && ok "WSL arm64 invokes cargo install glint" || fail "cargo install glint NOT invoked on WSL arm64 (got: $CARGO_RAN)"
+[[ -z "$CURL_RAN" ]] && ok "no curl download performed on WSL arm64" || fail "unexpected curl on WSL arm64 (got: $CURL_RAN)"
+
+# ---------------------------------------------------------------
+echo "=== Scenario 7: os-binary glint, WSL arm64 + lingering x86_64 glint-linux ==="
+MACHINE_OS="linux"
+MACHINE_OS2="wsl"
+MACHINE_ARCH="arm64"
+EXISTING_BINS=(glint-linux)
+load_glint
+unset GLINT_CMD
+os-binary glint
+rc=$?
+[[ $rc -eq 1 ]] && ok "os-binary glint returns 1 on WSL arm64" || fail "os-binary glint returned $rc on WSL arm64 (expected 1)"
+[[ -z ${functions[glint]:-} ]] && ok "no glint wrapper created on WSL arm64" || fail "glint wrapper was created on WSL arm64"
 
 # ---------------------------------------------------------------
 echo ""
